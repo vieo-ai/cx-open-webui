@@ -78,20 +78,8 @@ function PLUGIN:PostInstall(ctx)
         return
     end
 
-    -- Locate uv (CLAUSE_BIN_DIR, PATH, or Mise shims/installs)
+    -- Locate uv (Mise shims, CLAUSE_BIN_DIR, PATH, or Mise installs)
     local function probe_uv()
-        local clause_bin = os.getenv("CLAUSE_BIN_DIR") or ""
-        local direct_uv = clause_bin ~= "" and join_path(clause_bin, "uv" .. exe_ext) or ""
-        if direct_uv ~= "" and test_path(direct_uv) then
-            return direct_uv
-        end
-
-        local cmd_probe = is_win and capture_cmd("where uv.exe 2>nul") or capture_cmd("command -v uv 2>/dev/null")
-        local found_uv = cmd_probe:match("^[^\r\n]+")
-        if found_uv and found_uv ~= "" and test_path(found_uv) then
-            return found_uv
-        end
-
         local clause_home = os.getenv("CLAUSE_HOME") or ""
         local user_home = os.getenv("HOME") or os.getenv("USERPROFILE") or ""
         local mise_shim_rel = is_win and "AppData\\Local\\mise\\shims\\uv.exe" or ".local/share/mise/shims/uv"
@@ -104,6 +92,18 @@ function PLUGIN:PostInstall(ctx)
         local alt_shims = join_path(user_home, mise_shim_rel)
         if test_path(alt_shims) then
             return alt_shims
+        end
+
+        local clause_bin = os.getenv("CLAUSE_BIN_DIR") or ""
+        local direct_uv = clause_bin ~= "" and join_path(clause_bin, "uv" .. exe_ext) or ""
+        if direct_uv ~= "" and test_path(direct_uv) then
+            return direct_uv
+        end
+
+        local cmd_probe = is_win and capture_cmd("where uv.exe 2>nul") or capture_cmd("command -v uv 2>/dev/null")
+        local found_uv = cmd_probe:match("^[^\r\n]+")
+        if found_uv and found_uv ~= "" and test_path(found_uv) then
+            return found_uv
         end
 
         local mise_uv_base = is_win and join_path(user_home, "AppData\\Local\\mise\\installs\\uv")
@@ -131,6 +131,10 @@ function PLUGIN:PostInstall(ctx)
     if not uv_exe then
         log("uv package manager missing. Ensure 'uv' is seeded via Mise.", "FATAL")
         error("[open-webui] Missing prerequisite: uv")
+    end
+
+    if not is_win then
+        os.execute('chmod +x "' .. uv_exe .. '" 2>/dev/null || true')
     end
 
     log("Initializing Hermetic Open WebUI Deployment (" .. version .. ")...", "INFO")
@@ -203,7 +207,7 @@ function PLUGIN:PostInstall(ctx)
     -- 2. PROVISION ISOLATED PYTHON 3.12 VIA UV (REQUIRED BY OPEN-WEBUI)
     -- ==============================================================================
     log("Provisioning standalone hermetic Python 3.12 into " .. private_py_dir .. "...", "DEBUG")
-    run_uv("python install --no-bin --no-registry 3.12")
+    run_uv("python install --quiet --no-bin --no-registry 3.12")
 
     local base_python_out = capture_uv("python find 3.12")
     local base_python = ""

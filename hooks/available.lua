@@ -1,53 +1,50 @@
---- Returns a list of available versions for the tool
+--- Query available versions from PyPI for open-webui
 --- Documentation: https://mise.jdx.dev/tool-plugin-development.html#available-hook
---- @param ctx {args: string[]} Context (args = user arguments)
---- @return table[] List of available versions
 function PLUGIN:Available(ctx)
     local http = require("http")
     local json = require("json")
 
-    -- Example 1: GitHub Tags API (most common)
-    -- Replace <GITHUB_USER>/<GITHUB_REPO> with your tool's repository
-    local repo_url = "https://api.github.com/repos/<GITHUB_USER>/<GITHUB_REPO>/tags"
-
-    -- Example 2: GitHub Releases API (for tools that use GitHub releases)
-    -- local repo_url = "https://api.github.com/repos/<GITHUB_USER>/<GITHUB_REPO>/releases"
-
-    -- For api.github.com requests, mise attaches a configured GitHub token automatically.
-    -- Do not read tokens or construct Authorization headers in the plugin. See README.md
-    -- for the supported private-repository setup.
-    local resp, err = http.get({
-        url = repo_url,
-    })
-
+    local resp, err = http.get({ url = "https://pypi.org/pypi/open-webui/json" })
     if err ~= nil then
-        error("Failed to fetch versions: " .. err)
+        error("Failed to fetch open-webui metadata from PyPI: " .. err)
     end
     if resp.status_code ~= 200 then
-        error("GitHub API returned status " .. resp.status_code .. ": " .. resp.body)
+        error("PyPI returned status " .. resp.status_code)
     end
 
-    local tags = json.decode(resp.body)
-    local result = {}
+    local data = json.decode(resp.body)
+    local latest_ver = data.info and data.info.version
+    local semvers = {}
 
-    -- Process tags/releases
-    for _, tag_info in ipairs(tags) do
-        local version = tag_info.name
-
-        -- Clean up version string (remove 'v' prefix if present)
-        -- version = version:gsub("^v", "")
-
-        -- For releases API, you might want:
-        -- local version = tag_info.tag_name:gsub("^v", "")
-        -- local is_prerelease = tag_info.prerelease or false
-        -- local note = is_prerelease and "pre-release" or nil
-
-        table.insert(result, {
-            version = version,
-            note = nil, -- Optional: "latest", "lts", "pre-release", etc.
-            -- addition = {} -- Optional: additional tools/components
-        })
+    for ver, _ in pairs(data.releases or {}) do
+        if ver:match("^%d+%.%d+%.%d+$") and ver ~= latest_ver then
+            table.insert(semvers, ver)
+        end
     end
 
-    return result
+    table.sort(semvers, function(a, b)
+        local a1, a2, a3 = a:match("^(%d+)%.(%d+)%.(%d+)$")
+        local b1, b2, b3 = b:match("^(%d+)%.(%d+)%.(%d+)$")
+        a1, a2, a3 = tonumber(a1), tonumber(a2), tonumber(a3)
+        b1, b2, b3 = tonumber(b1), tonumber(b2), tonumber(b3)
+        if a1 ~= b1 then
+            return a1 > b1
+        end
+        if a2 ~= b2 then
+            return a2 > b2
+        end
+        return a3 > b3
+    end)
+
+    local versions = {}
+    if latest_ver then
+        table.insert(versions, { version = latest_ver })
+    end
+
+    local limit = math.min(#semvers, 20)
+    for i = 1, limit do
+        table.insert(versions, { version = semvers[i] })
+    end
+
+    return versions
 end
